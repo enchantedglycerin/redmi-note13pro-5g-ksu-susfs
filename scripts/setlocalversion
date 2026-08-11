@@ -214,4 +214,4 @@ else
 	fi
 fi
 
-echo "$res"
+echo "-android12-9-00085-g226a9632f13d-ab11136126"
