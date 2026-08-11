@@ -1,150 +1,99 @@
-# How do I submit patches to Android Common Kernels
+# redmi-note13pro-5g-ksu-susfs
 
-1. BEST: Make all of your changes to upstream Linux. If appropriate, backport to the stable releases.
-   These patches will be merged automatically in the corresponding common kernels. If the patch is already
-   in upstream Linux, post a backport of the patch that conforms to the patch requirements below.
-   - Do not send patches upstream that contain only symbol exports. To be considered for upstream Linux,
-additions of `EXPORT_SYMBOL_GPL()` require an in-tree modular driver that uses the symbol -- so include
-the new driver or changes to an existing driver in the same patchset as the export.
-   - When sending patches upstream, the commit message must contain a clear case for why the patch
-is needed and beneficial to the community. Enabling out-of-tree drivers or functionality is not
-not a persuasive case.
+KernelSU-Next + SuSFS kernel for the **Xiaomi Redmi Note 13 Pro 5G / POCO X6 5G** (codename **`garnet`**, Qualcomm SM7435), based on the Android Common GKI kernel **`android12-5.10.198`**.
 
-2. LESS GOOD: Develop your patches out-of-tree (from an upstream Linux point-of-view). Unless these are
-   fixing an Android-specific bug, these are very unlikely to be accepted unless they have been
-   coordinated with kernel-team@android.com. If you want to proceed, post a patch that conforms to the
-   patch requirements below.
+The build keeps a **stock kernel identity** — `/proc/version` and `/proc/config.gz` are byte-identical to the stock boot image — and is compiled with **CFI + thin-LTO + Shadow Call Stack** so it loads the stock `vendor_dlkm` modules unchanged.
 
-# Common Kernel patch requirements
+## Components
 
-- All patches must conform to the Linux kernel coding standards and pass `script/checkpatch.pl`
-- Patches shall not break gki_defconfig or allmodconfig builds for arm, arm64, x86, x86_64 architectures
-(see  https://source.android.com/setup/build/building-kernels)
-- If the patch is not merged from an upstream branch, the subject must be tagged with the type of patch:
-`UPSTREAM:`, `BACKPORT:`, `FROMGIT:`, `FROMLIST:`, or `ANDROID:`.
-- All patches must have a `Change-Id:` tag (see https://gerrit-review.googlesource.com/Documentation/user-changeid.html)
-- If an Android bug has been assigned, there must be a `Bug:` tag.
-- All patches must have a `Signed-off-by:` tag by the author and the submitter
+| Component | Source | Version / branch |
+|-----------|--------|------------------|
+| Base kernel | Android Common Kernel (AOSP) | `android12-5.10.198` |
+| Root | [KernelSU-Next](https://github.com/rifsxd/KernelSU-Next) | `dev-susfs` (vendored in `KernelSU-Next/`) |
+| Hiding | [susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu) | SuSFS **v2.2.0**, `gki-android12-5.10` |
 
-Additional requirements are listed below based on patch type
+Manager app: **KernelSU-Next** (`com.rifsxd.ksunext`, v3.3.0+).
 
-## Requirements for backports from mainline Linux: `UPSTREAM:`, `BACKPORT:`
+## Device
 
-- If the patch is a cherry-pick from Linux mainline with no changes at all
-    - tag the patch subject with `UPSTREAM:`.
-    - add upstream commit information with a `(cherry picked from commit ...)` line
-    - Example:
-        - if the upstream commit message is
-```
-        important patch from upstream
+- Xiaomi Redmi Note 13 Pro 5G / POCO X6 5G — codename **garnet** (Qualcomm SM7435)
+- GKI `android12-5.10`, Android 14 / HyperOS
+- This is a **GKI** image — it goes into the `boot` partition (repacked into the stock `boot.img`). `vendor_boot`, `dtbo`, etc. are left untouched.
 
-        This is the detailed description of the important patch
+## Building
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        UPSTREAM: important patch from upstream
+Toolchain: AOSP clang **r416183b** (or a compatible `android12-5.10` prebuilt clang) plus `aarch64-linux-gnu` binutils.
 
-        This is the detailed description of the important patch
+```sh
+export PATH=/path/to/clang-r416183b/bin:$PATH
+export ARCH=arm64 LLVM=1 LLVM_IAS=1
+export CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu-
+export KBUILD_BUILD_USER=build-user KBUILD_BUILD_HOST=build-host   # matches stock
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
+# 1) defconfig — MUST be generated with the full LLVM env (see note below)
+make O=out gki_defconfig
 
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+# 2) make sure CFI/LTO/SCS + KSU/SUSFS + IKCONFIG are on
+scripts/config --file out/.config \
+  -d LTO_NONE -e LTO_CLANG -e LTO_CLANG_THIN \
+  -e CFI_CLANG -e CFI_CLANG_SHADOW -e SHADOW_CALL_STACK \
+  -e KASAN -e KASAN_HW_TAGS -d KASAN_GENERIC -d KASAN_SW_TAGS \
+  -e KSU -e IKCONFIG -e IKCONFIG_PROC
+make O=out olddefconfig
+
+# 3) build
+make O=out Image -j"$(nproc)"
+# -> out/arch/arm64/boot/Image
 ```
 
-- If the patch requires any changes from the upstream version, tag the patch with `BACKPORT:`
-instead of `UPSTREAM:`.
-    - use the same tags as `UPSTREAM:`
-    - add comments about the changes under the `(cherry picked from commit ...)` line
-    - Example:
-```
-        BACKPORT: important patch from upstream
+> **Build note (important).** Generate `gki_defconfig` with the full LLVM env above. A bare `make gki_defconfig` (without `CROSS_COMPILE`/`CLANG_TRIPLE`) silently drops the LLVM-gated Kconfigs — CFI, thin-LTO and Shadow Call Stack all turn **off**. garnet's stock `vendor_dlkm` modules are CFI-built, so a non-CFI kernel panics on the first indirect call into them and bootloops. Verify `CONFIG_CFI_CLANG=y`, `CONFIG_LTO_CLANG_THIN=y` and `CONFIG_SHADOW_CALL_STACK=y` stuck in `out/.config` before building.
 
-        This is the detailed description of the important patch
+### Stock identity pins
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
+The stock `/proc` identity comes from three edits (already applied in this tree):
 
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        [joe: Resolved minor conflict in drivers/foo/bar.c ]
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
+- `scripts/setlocalversion` — hardcodes the stock release suffix so `uname -r` / `/proc/version` match.
+- `scripts/mkcompile_h` — pins the stock `UTS_VERSION` timestamp and the exact clang/LLD `LINUX_COMPILER` string.
+- `kernel/Makefile` — points `IKCONFIG`'s `config_data` at `arch/arm64/configs/stock_defconfig`, so `/proc/config.gz` decompresses to the stock config.
 
-## Requirements for other backports: `FROMGIT:`, `FROMLIST:`,
+## Flashing
 
-- If the patch has been merged into an upstream maintainer tree, but has not yet
-been merged into Linux mainline
-    - tag the patch subject with `FROMGIT:`
-    - add info on where the patch came from as `(cherry picked from commit <sha1> <repo> <branch>)`. This
-must be a stable maintainer branch (not rebased, so don't use `linux-next` for example).
-    - if changes were required, use `BACKPORT: FROMGIT:`
-    - Example:
-        - if the commit message in the maintainer tree is
-```
-        important patch from upstream
+```sh
+# repack: swap only the kernel into the stock boot.img (raw -> raw)
+magiskboot unpack stock_boot.img
+cp out/arch/arm64/boot/Image kernel
+magiskboot repack stock_boot.img new-boot.img
 
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        FROMGIT: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        (cherry picked from commit 878a2fd9de10b03d11d2f622250285c7e63deace
-         https://git.kernel.org/pub/scm/linux/kernel/git/foo/bar.git test-branch)
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+# test in RAM first (zero-risk), then flash
+fastboot boot  new-boot.img
+fastboot flash boot new-boot.img
 ```
 
+Keep your **stock `boot.img`** as a backup.
 
-- If the patch has been submitted to LKML, but not accepted into any maintainer tree
-    - tag the patch subject with `FROMLIST:`
-    - add a `Link:` tag with a link to the submittal on lore.kernel.org
-    - add a `Bug:` tag with the Android bug (required for patches not accepted into
-a maintainer tree)
-    - if changes were required, use `BACKPORT: FROMLIST:`
-    - Example:
-```
-        FROMLIST: important patch from upstream
+## How it was assembled
 
-        This is the detailed description of the important patch
+Reproducing the KSU-Next + SuSFS integration on a clean `android12-5.10.198` tree (WildKernels-style):
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Link: https://lore.kernel.org/lkml/20190619171517.GA17557@someone.com/
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```sh
+curl -LSs "https://raw.githubusercontent.com/rifsxd/KernelSU-Next/dev-susfs/kernel/setup.sh" | bash -s dev-susfs
+git clone https://gitlab.com/simonpunk/susfs4ksu -b gki-android12-5.10
+cp susfs4ksu/kernel_patches/fs/*            fs/
+cp susfs4ksu/kernel_patches/include/linux/* include/linux/
+patch -p1 < susfs4ksu/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch
 ```
 
-## Requirements for Android-specific patches: `ANDROID:`
+For sublevel `.198` a couple of context fixups are needed (VMA_PAD_START fallback, `set_nameidata` 3-arg). `config KSU depends on KPROBES || SUSFS`, so SuSFS supplies the inline hooks — no separate manual-hook config is required.
 
-- If the patch is fixing a bug to Android-specific code
-    - tag the patch subject with `ANDROID:`
-    - add a `Fixes:` tag that cites the patch with the bug
-    - Example:
-```
-        ANDROID: fix android-specific bug in foobar.c
+## Credits & licensing
 
-        This is the detailed description of the important fix
+- **Android Common Kernel** — © Google LLC and Linux kernel contributors. Base: `android12-5.10.198`. GPL-2.0-only (`COPYING`, `LICENSES/`).
+- **KernelSU-Next** — © rifsxd and contributors (`dev-susfs`). GPL-3.0 (`KernelSU-Next/LICENSE`). <https://github.com/rifsxd/KernelSU-Next>
+- **susfs4ksu / SuSFS v2.2.0** — © simonpunk and contributors. <https://gitlab.com/simonpunk/susfs4ksu>
+- Integration recipe follows **WildKernels** — <https://github.com/WildKernels>
 
-        Fixes: 1234abcd2468 ("foobar: add cool feature")
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
+The base kernel remains GPL-2.0-only; KernelSU-Next is GPL-3.0. They are distributed together as an aggregate, each under its own license with complete corresponding source.
 
-- If the patch is a new feature
-    - tag the patch subject with `ANDROID:`
-    - add a `Bug:` tag with the Android bug (required for android-specific features)
+## Disclaimer
 
+Unofficial, provided **as-is with no warranty**. Flashing a custom kernel can bootloop or brick your device and may trip Android Verified Boot or affect your warranty. You are responsible for your backups and for what you flash.

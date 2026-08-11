@@ -1,0 +1,28 @@
+redmi-note13pro-5g-ksu-susfs — NOTICE
+
+A device-specific derivative kernel for the Xiaomi Redmi Note 13 Pro 5G /
+POCO X6 5G (garnet, Qualcomm SM7435). It combines the following upstream
+projects, each retaining its own copyright and license:
+
+- Android Common Kernel (base)
+    Copyright (C) Google LLC and Linux kernel contributors.
+    Base tag: android12-5.10.198.
+    License: GPL-2.0-only (see COPYING and LICENSES/).
+
+- KernelSU-Next            (vendored under KernelSU-Next/)
+    Copyright (C) rifsxd and contributors.
+    Branch: dev-susfs.
+    License: GPL-3.0 (see KernelSU-Next/LICENSE).
+    Upstream: https://github.com/rifsxd/KernelSU-Next
+
+- susfs4ksu / SuSFS v2.2.0 (fs/susfs.c, include/linux/susfs*.h and the
+    integrated VFS/proc/mm/SELinux hooks)
+    Copyright (C) simonpunk and contributors.
+    Branch: gki-android12-5.10.
+    Upstream: https://gitlab.com/simonpunk/susfs4ksu
+
+The base kernel remains GPL-2.0-only; KernelSU-Next is GPL-3.0. They are
+distributed together as an aggregate, each under its own license, with
+complete corresponding source.
+
+Provided as-is, without warranty of any kind.
